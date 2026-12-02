@@ -90,6 +90,9 @@ td input{width:76px;min-height:34px;padding:4px 6px}
 .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .gaps li{margin:4px 0}
 .gaps{padding-left:18px;margin:6px 0 0}
+.rec{display:grid;grid-template-columns:24px minmax(0,1fr);gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:14px;cursor:pointer}
+.rec input{width:20px;height:20px;min-height:0;margin:2px 0 0;accent-color:var(--green)}
+.rec .m{display:block;font-size:13px;color:var(--mut)}
 .note{font-size:13px;color:var(--mut)}
 [hidden]{display:none!important}
 .modal{position:fixed;inset:0;background:#0009;display:grid;place-items:center;padding:16px;z-index:10}
@@ -121,16 +124,21 @@ td input{width:76px;min-height:34px;padding:4px 6px}
       <div class="kv">Si le DR signe tout<b id="proj">0</b></div>
       <div class="kv">Au parapheur<b id="para">0</b></div>
       <div class="kv">En retard<b id="late">0</b></div>
+      <div class="kv">Avant l’évaluation<b id="jx">—</b></div>
     </div>
   </div>
   <div class="bar">
     <label for="q" class="kv" style="margin-right:2px">Trimestre</label>
     <select id="q"></select>
+    <label for="ev" class="kv">Évaluation le</label>
+    <input type="date" id="ev" style="width:auto">
     <button class="go" id="run">Lancer les agents</button>
     <button class="ok" id="sign">Le DR signe les brouillons</button>
     <button id="tx">Transmettre au STASS</button>
     <button id="dossier">Dossier d’évaluation</button>
     <button id="rt">Rapport trimestriel</button>
+    <button id="carry">Reprendre les pièces annuelles</button>
+    <button id="prep">Note de préparation</button>
   </div>
 </div></header>
 
@@ -159,6 +167,11 @@ td input{width:76px;min-height:34px;padding:4px 6px}
       <h3>C · Indicateurs des programmes prioritaires (200 pts)</h3>
       <p class="note">20 pts par indicateur, au prorata réalisé / cible. Cibles indicatives : remplacez-les par les cibles contractuelles.</p>
       <div class="scroll"><table><thead><tr><th>Indicateur</th><th class="num">Cible %</th><th class="num">Réalisé %</th><th class="num">Pts</th></tr></thead><tbody id="ind"></tbody></table></div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <h3>Recommandations du T1 mises en œuvre <span id="recp"></span></h3>
+      <p class="note">Justifie la norme 5.03 : au moins 75 % des recommandations doivent être mises en œuvre.</p>
+      <div id="recs"></div>
     </div>
     <div class="panel" style="margin-top:16px">
       <h3>Pièces manquantes les plus coûteuses</h3>
@@ -267,11 +280,14 @@ const D=[
 const BY=Object.fromEntries(D.map(d=>[d.id,d]));
 const IND=[['Femmes enceintes ayant réalisé 4 CPN',60],['Accouchements assistés par personnel qualifié',80],['Enfants de 0-11 mois vaccinés Penta 3',90],['Enfants de 9-11 mois vaccinés RR1',90],['Cas de paludisme confirmés traités selon protocole',95],['Femmes enceintes dépistées VIH en CPN',95],['Succès thérapeutique TB',90],['Enfants de 6-59 mois dépistés pour la malnutrition',80],['Complétude des rapports hebdomadaires SIMR',80],['Promptitude des rapports mensuels DHIS2',95]];
 const SEED={'2026-T1':{st:{'1.02a':1,'3.01':2,'4a':1,'4b':1,'4c':2,'5.01a':1,'5.02a':3,'5.02b':2,'5.02c':3,'5.02d':2,'5.04a':2,'6.01a':2,'6.01b':2,'6.04':2,'7.01a':2,'7.02a':2,'7.02b':2,'7.02c':3,'8.02c':3,'9a':2},docs:{},ind:{9:[95,94]}}};
+const ANN=['1.01a','1.01b','1.02a','1.03a','1.03b','5.01a','7.01a','9a'];
+const REC=[['Finaliser, valider, signer le PAA 2026 et le transmettre au STASS','DR / STASS'],['Signer le rapport trimestriel dans le 1er mois du trimestre suivant','DR'],['Réaliser la supervision intégrée avec TDR, rapport et transmission','DR / Suivi-Évaluation'],['Créer et tenir l’outil Excel de suivi des acquisitions','Gestionnaire financier'],['Collecter chaque trimestre les rapports synthèse des 2 DDS','Suivi-Évaluation'],['Scanner et archiver les documents requis (PAA, rapports, contrats, CR)','Secrétariat'],['Relever la promptitude DHIS2 à 95 % ou plus (rappels, point focal)','Resp. SIS'],['Rédiger et archiver le CR de chaque réunion mensuelle de l’ERS','Secrétariat / DR'],['Ouvrir le registre de capitalisation des pratiques FBP / ASS','Resp. Qualité / DR'],['Demander au Ministère un local logistique et un espace d’archives','DR / Ministère']];
 const QS=['2026-T1','2026-T2','2026-T3','2026-T4','2027-T1'];
 const TODAY=new Date();
 const K='drs-folon-jumeau-v1';
 let S={q:'2026-T1',sv:'DIR',data:{}};
 try{const r=JSON.parse(localStorage.getItem(K)||'null');if(r&&r.data)S=r}catch(e){}
+if(!S.t3){S.q='2026-T3';S.t3=1}
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=id=>document.getElementById(id);
@@ -282,6 +298,11 @@ const fd=d=>d.toLocaleDateString('fr-FR');
 const dueDate=d=>{const e=qInfo(S.q).e;const x=new Date(e);x.setDate(x.getDate()+(d.due<0?0:d.due));return x};
 const isLate=d=>st(d.id)<(d.tx?3:2)&&dueDate(d)<TODAY;
 const need=d=>d.tx?3:2;
+const prevSigned=id=>{const[y,t]=S.q.split('-T');for(let i=+t-1;i>=1;i--){const o=S.data[y+'-T'+i]||SEED[y+'-T'+i];if(o&&(o.st[id]||0)>=2)return 'T'+i}return null};
+const evD=()=>{const v=Q().ev;return v?new Date(v+'T00:00'):null};
+const daysLeft=()=>{const e=evD();return e?Math.ceil((e-new Date(TODAY.toDateString()))/864e5):null};
+const fdOr=d=>d?fd(d):'[JJ/MM/AAAA]';
+const minus=(d,n)=>{if(!d)return null;const x=new Date(d);x.setDate(x.getDate()-n);return x};
 // points d'un justificatif ; la règle du domaine 4 : 4b ne compte que si le rapport 4a est signé
 const got=(d,proj)=>{const s=proj&&st(d.id)>=1?Math.max(st(d.id),need(d)):st(d.id);if(s<need(d))return 0;if(d.id==='4b'){const a=st('4a');if((proj?Math.max(a,a>=1?2:0):a)<2)return 0}return d.pts};
 const indPts=i=>{const v=Q().ind[i]||[];const c=+(v[0]??IND[i][1]),r=v[1];if(r===undefined||r===''||!c)return 0;return Math.round(20*Math.min(1,+r/c)*10)/10};
@@ -320,10 +341,11 @@ const feedL=[];function log(h){feedL.unshift(h);feedL.length=Math.min(feedL.leng
 /* ---------- panneaux ---------- */
 function render(){const q=qInfo(S.q),T=totals();
  $('sc').innerHTML=`${Math.round(T.a)}<small> / 1 000</small>`;$('proj').textContent=Math.round(T.p);
- $('para').textContent=D.filter(d=>st(d.id)===1).length;$('late').textContent=D.filter(isLate).length;$('qlab').textContent=q.lab;
+ $('para').textContent=D.filter(d=>st(d.id)===1).length;const jl=daysLeft();$('jx').textContent=jl===null?'date ?':jl>0?'J−'+jl:jl===0?'Jour J':'passée';$('ev').value=Q().ev||'';
+ const rc=Q().rec||[],rn=rc.filter(Boolean).length;$('recp').textContent=`· ${rn} / ${REC.length} (${Math.round(rn/REC.length*100)} %)`;$('recs').innerHTML=REC.map((r,i)=>`<label class="rec"><input type="checkbox" id="rc${i}" data-rec="${i}" ${rc[i]?'checked':''}><span>${esc(r[0])}<span class="m">${esc(r[1])}</span></span></label>`).join('');$('late').textContent=D.filter(isLate).length;$('qlab').textContent=q.lab;
  $('svcs').innerHTML=Object.keys(SV).map(k=>`<button data-sv="${k}" aria-pressed="${S.sv===k}">${esc(SV[k].s)}</button>`).join('');
  $('sn').textContent=SV[S.sv].n;$('sm').textContent=SV[S.sv].m;
- $('rows').innerHTML=D.filter(d=>d.sv===S.sv).map(d=>{const s=st(d.id),l=isLate(d);return `<div class="row"><span class="id">${d.dom===10?d.id:'N '+d.id}</span><span class="t" data-open="${d.id}">${esc(d.t)}<span class="m${l?' late':''}">${l?'En retard · ':''}${d.due<0?'pendant le trimestre':'avant le '+fd(dueDate(d))}${d.tx?' · transmission requise':''}${d.id==='4b'&&st('4a')<2?' · compte seulement si 4a signé':''}</span></span><span class="pts">${got(d)} / ${d.pts}</span><button class="pill s${s}" data-cyc="${d.id}" aria-label="Statut ${ST[s]}, changer">${ST[s]}</button></div>`}).join('');
+ $('rows').innerHTML=D.filter(d=>d.sv===S.sv).map(d=>{const s=st(d.id),l=isLate(d);return `<div class="row"><span class="id">${d.dom===10?d.id:'N '+d.id}</span><span class="t" data-open="${d.id}">${esc(d.t)}<span class="m${l?' late':''}">${l?'En retard · ':''}${d.due<0?'pendant le trimestre':'avant le '+fd(dueDate(d))}${d.tx?' · transmission requise':''}${d.id==='4b'&&st('4a')<2?' · compte seulement si 4a signé':''}${ANN.includes(d.id)&&st(d.id)<2&&prevSigned(d.id)?' · signé au '+prevSigned(d.id)+', réutilisable':''}</span></span><span class="pts">${got(d)} / ${d.pts}</span><button class="pill s${s}" data-cyc="${d.id}" aria-label="Statut ${ST[s]}, changer">${ST[s]}</button></div>`}).join('');
  $('doms').innerHTML=Object.keys(DN).map(k=>{const v=T.dom[k];return `<div class="dom"><span class="nm">${DN[k]}</span><span class="v">${v.g} / ${v.max}</span><div class="track"><u style="width:${v.p/v.max*100}%"></u><i style="width:${v.g/v.max*100}%"></i></div></div>`}).join('')+`<div class="dom"><span class="nm">C · Programmes prioritaires</span><span class="v">${Math.round(T.c)} / 200</span><div class="track"><i style="width:${T.c/2}%"></i></div></div>`;
  $('ind').innerHTML=IND.map((x,i)=>{const v=Q().ind[i]||[];return `<tr><td>${esc(x[0])}</td><td class="num"><input id="c${i}" data-ic="${i}" inputmode="decimal" value="${esc(v[0]??x[1])}" aria-label="Cible"></td><td class="num"><input id="r${i}" data-ir="${i}" inputmode="decimal" value="${esc(v[1]??'')}" placeholder="DHIS2" aria-label="Réalisé"></td><td class="num">${indPts(i)}</td></tr>`}).join('');
  $('gaps').innerHTML=D.filter(d=>got(d)===0).sort((a,b)=>b.pts-a.pts).slice(0,8).map(d=>`<li><b>${d.pts} pts</b> · ${esc(d.t)} <span class="note">(${esc(SV[d.sv].s)} · ${ST[st(d.id)].toLowerCase()})</span></li>`).join('')||'<li>Aucune : dossier complet.</li>';
@@ -334,10 +356,12 @@ document.addEventListener('click',e=>{const t=e.target;
  if(t.dataset.sv){S.sv=t.dataset.sv;save();render()}
  if(t.dataset.cyc){const d=BY[t.dataset.cyc];const s=(st(d.id)+1)%4;Q().st[d.id]=s;save();render();if(s===1)fly(d.sv,'DIR');if(s>=2)fly('DIR','OUT')}
  const o=t.closest('[data-open]');if(o)openDoc(o.dataset.open)});
-document.addEventListener('change',e=>{const t=e.target;if(t.dataset.ic||t.dataset.ir){const i=+(t.dataset.ic??t.dataset.ir),v=Q().ind[i]||[IND[i][1],''];v[t.dataset.ic?0:1]=t.value.replace(',','.');Q().ind[i]=v;save();render()}});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset.rec){const r=Q().rec||(Q().rec=[]);r[+t.dataset.rec]=t.checked;save();render();return}if(t.id==='ev'){Q().ev=t.value;save();render();return}if(t.dataset.ic||t.dataset.ir){const i=+(t.dataset.ic??t.dataset.ir),v=Q().ind[i]||[IND[i][1],''];v[t.dataset.ic?0:1]=t.value.replace(',','.');Q().ind[i]=v;save();render()}});
 
 /* ---------- agents ---------- */
 let running=false;
+$('carry').onclick=()=>{let n=0;ANN.forEach(id=>{const p=prevSigned(id);if(p&&st(id)<2){Q().st[id]=2;const[y]=S.q.split('-T');const o=S.data[y+'-'+p];if(o&&o.docs&&o.docs[id])Q().docs[id]=o.docs[id];n++}});save();render();log(n?`<span>Secrétariat</span> : ${n} pièces annuelles déjà signées reprises au dossier.`:'<span>Secrétariat</span> : aucune pièce annuelle signée à reprendre des trimestres précédents.')};
+$('prep').onclick=()=>openDoc('PREP');
 $('run').onclick=()=>{if(running)return;const todo=D.filter(d=>st(d.id)===0).sort((a,b)=>(a.id==='4a')-(b.id==='4a'));if(!todo.length){log('<span>Agents</span> : toutes les pièces du trimestre sont déjà rédigées.');return}
  running=true;$('run').disabled=true;stage.classList.add('busy');let i=0;
  const tick=()=>{if(i>=todo.length){running=false;$('run').disabled=false;stage.classList.remove('busy');log(`<span>DR</span> : ${D.filter(d=>st(d.id)===1).length} brouillons attendent ma signature au parapheur.`);render();return}
@@ -384,14 +408,17 @@ function dossierBody(q){const T=totals();let h=`<h2>Synthèse</h2><table><tr><th
  for(const k in DN){const v=T.dom[k];h+=`<tr><td>${DN[k]}</td><td>${v.max}</td><td>${v.g}</td><td>${(v.g/v.max*100).toFixed(1).replace('.',',')} %</td></tr>`}
  h+=`<tr><td>C · Programmes prioritaires</td><td>200</td><td>${Math.round(T.c)}</td><td>${(T.c/2).toFixed(1).replace('.',',')} %</td></tr><tr><th>Total</th><th>1 000</th><th>${Math.round(T.a)}</th><th>${(T.a/10).toFixed(1).replace('.',',')} %</th></tr></table><h2>Bordereau des justificatifs</h2><table><tr><th>Norme</th><th>Pièce</th><th>Service</th><th>Statut</th><th>Pts</th></tr>`;
  D.forEach(d=>h+=`<tr><td>${d.id}</td><td>${esc(d.t)}</td><td>${esc(SV[d.sv].s)}</td><td>${ST[st(d.id)]}</td><td>${got(d)} / ${d.pts}</td></tr>`);return h+'</table>'}
-function docHTML(id){const q=qInfo(S.q);const d=id==='DOSSIER'?{id:'DOSSIER',sv:'DIR',t:'Dossier d’évaluation trimestrielle de la performance'}:BY[id];
+function prepBody(q){const T=totals(),e=evD(),lim=minus(e,5),rc=Q().rec||[];let h=`<h2>Objet</h2><p>Préparation de l’évaluation de la performance de la DRS au titre du ${q.lab}, prévue le <b>${fdOr(e)}</b>.</p><h2>Situation à ce jour</h2><p>Score sécurisé : <b>${Math.round(T.a)} / 1 000</b>. Score atteignable si toutes les pièces en brouillon sont signées : ${Math.round(T.p)} / 1 000. Pièces signées ou transmises : ${D.filter(d=>st(d.id)>=2).length} sur ${D.length}.</p><h2>Pièces à produire, faire signer ou transmettre au plus tard le ${fdOr(lim)}</h2>`;
+ for(const k in SV){const ds=D.filter(d=>got(d)===0).sort((a,b)=>b.pts-a.pts).filter(d=>d.sv===k);if(!ds.length)continue;h+=`<p><b>${esc(SV[k].n)}</b> — ${ds.reduce((s,d)=>s+d.pts,0)} pts en jeu</p><table><tr><th>Norme</th><th>Pièce</th><th>Pts</th><th>État</th><th>Action attendue</th></tr>${ds.map(d=>{const s=st(d.id);return `<tr><td>${d.id}</td><td>${esc(d.t)}</td><td>${d.pts}</td><td>${ST[s]}</td><td>${s===0?'Rédiger et soumettre au DR':s===1?'Faire signer par le DR':'Transmettre avec bordereau'}</td></tr>`}).join('')}</table>`}
+ const nr=REC.filter((_,i)=>!rc[i]);h+=`<h2>Recommandations du T1 non encore mises en œuvre (${nr.length})</h2>${nr.length?`<table><tr><th>Recommandation</th><th>Responsable</th></tr>${nr.map(r=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</table>`:'<p>Toutes les recommandations sont mises en œuvre.</p>'}<h2>Dispositions</h2><p>Chaque chef de service dépose ses pièces signées, datées et scannées au Secrétariat, qui tient le bordereau du dossier d’évaluation. Une revue du dossier est tenue en réunion de l’ERS le ${fdOr(minus(e,3))}.</p>`;return h}
+function docHTML(id){const q=qInfo(S.q);const d=id==='DOSSIER'?{id:'DOSSIER',sv:'DIR',t:'Dossier d’évaluation trimestrielle de la performance'}:id==='PREP'?{id:'PREP',sv:'DIR',t:'Note de service : préparation de l’évaluation trimestrielle'}:BY[id];
  const head=`<div class="hd"><div>MINISTÈRE DE LA SANTÉ, DE L’HYGIÈNE PUBLIQUE<br>ET DE LA COUVERTURE MALADIE UNIVERSELLE<br>—<br>DIRECTION RÉGIONALE DU FOLON<br>${esc(SV[d.sv].n)}</div><div style="text-align:right">RÉPUBLIQUE DE CÔTE D’IVOIRE<br>Union – Discipline – Travail<br><br>Minignan, le ${PH('JJ/MM/AAAA')}</div></div><p>N° ${PH('___')}/${q.y}/DRSHPCMU-FOLON/${d.sv}</p><h1>${esc(d.t)}<br><small style="font-weight:400">${q.lab} · ${fd(q.s)} – ${fd(q.e)}</small></h1>${d.dom?`<p><b>Norme FBP :</b> ${esc(d.id)} — ${DN[d.dom]} (${d.pts} pts)</p>`:''}`;
- const b=id==='DOSSIER'?dossierBody(q):d.k==='rt'?rtBody(q):body(d,q);
+ const b=id==='PREP'?prepBody(q):id==='DOSSIER'?dossierBody(q):d.k==='rt'?rtBody(q):body(d,q);
  const sig=`<div class="sig"><div>Visa du chef de service<br><br><br>${PH('Nom et signature')}</div><div style="text-align:right">Le Directeur Régional<br><br><br>${PH('Nom, signature et cachet')}</div></div>`;
  return head+b+sig}
 let cur=null;
-function openDoc(id){cur=id;const saved=Q().docs[id];$('mt').textContent=id==='DOSSIER'?'Dossier d’évaluation':(id+' · '+BY[id].t);$('mdoc').innerHTML=saved&&id!=='DOSSIER'&&BY[id].k!=='rt'?saved:docHTML(id);$('mdoc').contentEditable=id==='DOSSIER'?'false':'true';$('modal').hidden=false;$('mclose').focus()}
-function closeDoc(){if(cur&&cur!=='DOSSIER'&&BY[cur].k!=='rt'){Q().docs[cur]=$('mdoc').innerHTML;if(st(cur)===0)Q().st[cur]=1;save();render()}$('modal').hidden=true;cur=null}
+function openDoc(id){cur=id;const saved=Q().docs[id];const sp=id==='DOSSIER'||id==='PREP';$('mt').textContent=id==='DOSSIER'?'Dossier d’évaluation':id==='PREP'?'Note de préparation':(id+' · '+BY[id].t);$('mdoc').innerHTML=saved&&!sp&&BY[id].k!=='rt'?saved:docHTML(id);$('mdoc').contentEditable=id==='DOSSIER'?'false':'true';$('modal').hidden=false;$('mclose').focus()}
+function closeDoc(){if(cur&&BY[cur]&&BY[cur].k!=='rt'){Q().docs[cur]=$('mdoc').innerHTML;if(st(cur)===0)Q().st[cur]=1;save();render()}$('modal').hidden=true;cur=null}
 $('mclose').onclick=closeDoc;$('modal').addEventListener('click',e=>{if(e.target.id==='modal')closeDoc()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('modal').hidden)closeDoc()});
 $('mcopy').onclick=()=>{try{navigator.clipboard.writeText($('mdoc').innerText).then(()=>{$('mcopy').textContent='Copié'},()=>{$('mcopy').textContent='Copie impossible'})}catch(e){$('mcopy').textContent='Copie impossible'}setTimeout(()=>$('mcopy').textContent='Copier le texte',1800)};
